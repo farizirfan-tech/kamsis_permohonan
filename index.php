@@ -1,501 +1,218 @@
-
 <?php
 session_start();
 
-$conn = new mysqli("localhost", "root", "", "kamsis_permohonan");
+// SESSION: ambil error, data lama & mesej berjaya (hilang selepas tutup browser)
+$errors  = $_SESSION['errors'] ?? [];
+$old     = $_SESSION['old'] ?? [];
+$berjaya = $_SESSION['berjaya'] ?? '';
+unset($_SESSION['errors'], $_SESSION['old'], $_SESSION['berjaya']);
 
-if ($conn->connect_error) {
-    die("Database connection failed: " . $conn->connect_error);
+// ====== TETAPAN DATABASE (SAMA MACAM proses.php) ======
+$host   = "localhost";
+$user   = "root";
+$pass   = "";
+$db     = "kamsis_permohonan";
+$jadual = "permohonan";
+// ======================================================
+
+// MOD EDIT: kalau ada ?edit=ID, ambil data lama dari MySQL
+$editId     = isset($_GET['edit']) ? (int)$_GET['edit'] : 0;
+$idTerakhir = (int)($_SESSION['id_terakhir'] ?? 0);
+$tidakJumpa = false;
+if ($editId > 0 && empty($old)) {
+    mysqli_report(MYSQLI_REPORT_OFF);
+    $conn = new mysqli($host, $user, $pass, $db);
+    $row = null;
+    if (!$conn->connect_error) {
+        $stmt = $conn->prepare("SELECT nama, no_kp, no_pendaftaran, jantina, program, semester, telefon, blok, jenis_bilik, sebab
+                                FROM `$jadual` WHERE id = ?");
+        if ($stmt) {
+            $stmt->bind_param("i", $editId);
+            $stmt->execute();
+            $row = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+        }
+        $conn->close();
+    }
+    if ($row) {
+        foreach ($row as $k => $val) { $old[$k] = (string)$val; }
+    } else {
+        $editId = 0;
+        $tidakJumpa = true;
+    }
 }
 
-function e($value) {
-    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+// COOKIES: ingat nama pemohon terakhir (hilang selepas tamat tempoh)
+if (!$editId && !isset($old['nama']) && !empty($_COOKIE['nama_pemohon'])) {
+    $old['nama'] = $_COOKIE['nama_pemohon'];
 }
 
-$view = $_GET['view'] ?? 'form';
-
-// Mesej berjaya selepas submit
-$mesej = $_SESSION['mesej'] ?? '';
-unset($_SESSION['mesej']);
-
-// Data Session
-$dataSession = $_SESSION['permohonan'] ?? null;
-
-// Data Cookies
-$dataCookies = [];
-
-if (isset($_COOKIE['permohonan_cookie'])) {
-    $dataCookies = json_decode($_COOKIE['permohonan_cookie'], true) ?? [];
+function v($k)
+{
+    global $old;
+    return htmlspecialchars($old[$k] ?? '');
 }
-
-// Data MySQL
-$result = $conn->query(
-    "SELECT * FROM permohonan ORDER BY id DESC"
-);
+function err($k)
+{
+    global $errors;
+    return isset($errors[$k])
+        ? '<div class="text-danger small mt-1">' . htmlspecialchars($errors[$k]) . '</div>'
+        : '';
+}
+function sel($k, $val)
+{
+    global $old;
+    return (($old[$k] ?? '') === $val) ? 'selected' : '';
+}
+function chk($k, $val)
+{
+    global $old;
+    return (($old[$k] ?? '') === $val) ? 'checked' : '';
+}
+function bintang()
+{
+    return '<span class="text-danger">*</span>';
+}
 ?>
-
 <!DOCTYPE html>
 <html lang="ms">
-
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Borang Permohonan Kamsis PTSS</title>
-
-    <!-- Bootstrap 5 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Borang Permohonan Kamsis</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-
 </head>
-
 <body class="bg-light">
+<div class="container py-4" style="max-width:800px">
 
-<div class="container mt-4 mb-5">
-
-    <!-- Navigation -->
-    <div class="d-flex justify-content-end gap-3 mb-4">
-
-        <a href="index.php?view=session"
-           class="text-decoration-none fw-bold">
-            [ Session ]
-        </a>
-
-        <a href="index.php?view=cookies"
-           class="text-decoration-none fw-bold">
-            [ Cookies ]
-        </a>
-
-        <a href="index.php?view=mysql"
-           class="text-decoration-none fw-bold">
-            [ MySQL ]
-        </a>
-
+    <div class="text-end mb-2">
+        [ <a href="proses.php?jenis=session" class="text-decoration-none">Session</a> ]
+        [ <a href="proses.php?jenis=cookies" class="text-decoration-none">Cookies</a> ]
+        [ <a href="proses.php?jenis=mysql" class="text-decoration-none">MySQL</a> ]
     </div>
 
-    <!-- Tajuk -->
-    <div class="card shadow">
-
-        <div class="card-header bg-primary text-white text-center p-4">
-
-            <h2>BORANG PERMOHONAN KAMSIS PTSS</h2>
-
-            <p class="mb-0">
-                Sistem Pengurusan Permohonan Kamsis
-            </p>
-
-        </div>
-
+    <div class="card shadow-sm">
         <div class="card-body p-4">
+            <h3 class="text-center mb-4"><?= $editId ? 'Edit Permohonan' : 'Borang Permohonan' ?></h3>
 
-            <?php if ($mesej != '') { ?>
+            <?php if ($tidakJumpa): ?>
+                <div class="alert alert-warning">Rekod yang hendak diedit tidak dijumpai.</div>
+            <?php endif; ?>
 
+            <?php if ($berjaya): ?>
                 <div class="alert alert-success">
-                    <?= e($mesej) ?>
+                    <?= htmlspecialchars($berjaya) ?>
+                    <?php if ($idTerakhir): ?>
+                        <br>Salah isi maklumat? <a href="index.php?edit=<?= $idTerakhir ?>">Edit di sini</a>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+
+            <?php if (!empty($errors)): ?>
+                <div class="alert alert-danger py-2">Sila lengkapkan semua maklumat bertanda *.</div>
+            <?php endif; ?>
+
+            <form action="proses.php" method="post" novalidate>
+                <?php if ($editId): ?>
+                    <input type="hidden" name="id" value="<?= $editId ?>">
+                <?php endif; ?>
+
+                <div class="mb-3">
+                    <label class="form-label">Nama Penuh <?= bintang() ?></label>
+                    <input type="text" name="nama" class="form-control" value="<?= v('nama') ?>">
+                    <?= err('nama') ?>
                 </div>
 
-            <?php } ?>
-
-            <!-- BORANG PERMOHONAN -->
-            <?php if ($view == 'form') { ?>
-
-                <h5 class="mb-3">Maklumat Pemohon</h5>
-
-                <p class="small text-muted">
-                    <span class="text-danger">*</span> Wajib diisi.
-                </p>
-
-                <form action="proses.php" method="POST"
-                      onsubmit="return validateForm()">
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">
-                            Nama Penuh <span class="text-danger">*</span>
-                        </label>
-
-                        <input type="text" name="nama" id="nama"
-                               class="form-control"
-                               placeholder="Masukkan nama penuh">
-
-                        <div class="invalid-feedback" id="error_nama"></div>
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">No. Kad Pengenalan <?= bintang() ?></label>
+                        <input type="text" name="no_kp" class="form-control" placeholder="cth: 010203-02-1234" value="<?= v('no_kp') ?>">
+                        <?= err('no_kp') ?>
                     </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">
-                            No. Kad Pengenalan <span class="text-danger">*</span>
-                        </label>
-
-                        <input type="text" name="no_kp" id="no_kp"
-                               class="form-control"
-                               placeholder="Masukkan nombor IC">
-
-                        <div class="invalid-feedback" id="error_no_kp"></div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">No. Pendaftaran <?= bintang() ?></label>
+                        <input type="text" name="no_pendaftaran" class="form-control" value="<?= v('no_pendaftaran') ?>">
+                        <?= err('no_pendaftaran') ?>
                     </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">
-                            No. Pendaftaran <span class="text-danger">*</span>
-                        </label>
-
-                        <input type="text" name="no_pendaftaran"
-                               id="no_pendaftaran" class="form-control"
-                               placeholder="Masukkan nombor pendaftaran">
-
-                        <div class="invalid-feedback"
-                             id="error_no_pendaftaran"></div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">
-                            Jantina <span class="text-danger">*</span>
-                        </label>
-
-                        <select name="jantina" id="jantina"
-                                class="form-select">
-
-                            <option value="">-- Pilih Jantina --</option>
-                            <option value="Lelaki">Lelaki</option>
-                            <option value="Perempuan">Perempuan</option>
-
-                        </select>
-
-                        <div class="invalid-feedback" id="error_jantina"></div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">
-                            Program <span class="text-danger">*</span>
-                        </label>
-
-                        <input type="text" name="program" id="program"
-                               class="form-control"
-                               placeholder="Masukkan program pengajian">
-
-                        <div class="invalid-feedback" id="error_program"></div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">
-                            Semester <span class="text-danger">*</span>
-                        </label>
-
-                        <select name="semester" id="semester"
-                                class="form-select">
-
-                            <option value="">-- Pilih Semester --</option>
-
-                            <?php for ($i = 1; $i <= 6; $i++) { ?>
-                                <option value="<?= $i ?>">
-                                    Semester <?= $i ?>
-                                </option>
-                            <?php } ?>
-
-                        </select>
-
-                        <div class="invalid-feedback" id="error_semester"></div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">
-                            No. Telefon <span class="text-danger">*</span>
-                        </label>
-
-                        <input type="text" name="telefon" id="telefon"
-                               class="form-control"
-                               placeholder="Contoh: 0123456789">
-
-                        <div class="invalid-feedback" id="error_telefon"></div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">
-                            Blok Kamsis <span class="text-danger">*</span>
-                        </label>
-
-                        <select name="blok" id="blok"
-                                class="form-select">
-
-                            <option value="">-- Pilih Blok --</option>
-                            <option value="A">Blok A</option>
-                            <option value="B">Blok B</option>
-                            <option value="C">Blok C</option>
-                            <option value="D">Blok D</option>
-                            <option value="E">Blok E</option>
-                            <option value="F">Blok F</option>
-
-                        </select>
-
-                        <div class="invalid-feedback" id="error_blok"></div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">
-                            Sebab Permohonan <span class="text-danger">*</span>
-                        </label>
-
-                        <textarea name="sebab" id="sebab"
-                                  class="form-control" rows="4"
-                                  placeholder="Nyatakan sebab permohonan"></textarea>
-
-                        <div class="invalid-feedback" id="error_sebab"></div>
-                    </div>
-
-                    <div class="d-grid gap-2 mt-4">
-
-                        <button type="submit" class="btn btn-primary btn-lg">
-                            Hantar Permohonan
-                        </button>
-
-                        <button type="reset" class="btn btn-secondary">
-                            Reset Borang
-                        </button>
-
-                    </div>
-
-                </form>
-
-            <?php } ?>
-
-
-            <!-- PAPARAN SESSION -->
-            <?php if ($view == 'session') { ?>
-
-                <h4 class="text-primary mb-3">
-                    Maklumat Session
-                </h4>
-
-                <?php if ($dataSession) { ?>
-
-                    <div class="alert alert-info">
-                        Data ini disimpan menggunakan PHP Session.
-                    </div>
-
-                    <table class="table table-bordered">
-
-                        <?php foreach ($dataSession as $key => $value) { ?>
-
-                            <tr>
-                                <th><?= e(ucwords(str_replace('_', ' ', $key))) ?></th>
-                                <td><?= e($value) ?></td>
-                            </tr>
-
-                        <?php } ?>
-
-                    </table>
-
-                <?php } else { ?>
-
-                    <div class="alert alert-warning">
-                        Tiada data Session. Sila hantar permohonan dahulu.
-                    </div>
-
-                <?php } ?>
-
-                <a href="index.php" class="btn btn-primary">
-                    Kembali ke Borang
-                </a>
-
-            <?php } ?>
-
-
-            <!-- PAPARAN COOKIES -->
-            <?php if ($view == 'cookies') { ?>
-
-                <h4 class="text-success mb-3">
-                    Maklumat Cookies
-                </h4>
-
-                <?php if ($dataCookies) { ?>
-
-                    <div class="alert alert-success">
-                        Data Cookies disimpan selama 30 hari.
-                    </div>
-
-                    <table class="table table-bordered">
-
-                        <?php foreach ($dataCookies as $key => $value) { ?>
-
-                            <tr>
-                                <th><?= e(ucwords(str_replace('_', ' ', $key))) ?></th>
-                                <td><?= e($value) ?></td>
-                            </tr>
-
-                        <?php } ?>
-
-                    </table>
-
-                <?php } else { ?>
-
-                    <div class="alert alert-warning">
-                        Tiada data Cookies. Sila hantar permohonan dahulu.
-                    </div>
-
-                <?php } ?>
-
-                <a href="index.php" class="btn btn-primary">
-                    Kembali ke Borang
-                </a>
-
-            <?php } ?>
-
-
-            <!-- PAPARAN MYSQL -->
-            <?php if ($view == 'mysql') { ?>
-
-                <h4 class="text-primary mb-3">
-                    Rekod Permohonan MySQL
-                </h4>
-
-                <div class="alert alert-info">
-                    Semua rekod permohonan yang disimpan dalam database.
                 </div>
 
-                <div class="table-responsive">
-
-                    <table class="table table-bordered table-striped">
-
-                        <thead class="table-dark">
-
-                            <tr>
-                                <th>ID</th>
-                                <th>Nama</th>
-                                <th>No. KP</th>
-                                <th>No. Pendaftaran</th>
-                                <th>Jantina</th>
-                                <th>Program</th>
-                                <th>Semester</th>
-                                <th>Telefon</th>
-                                <th>Blok</th>
-                                <th>Jenis Bilik</th>
-                                <th>Sebab</th>
-                                <th>Tarikh</th>
-                            </tr>
-
-                        </thead>
-
-                        <tbody>
-
-                            <?php if ($result && $result->num_rows > 0) { ?>
-
-                                <?php while ($row = $result->fetch_assoc()) { ?>
-
-                                    <tr>
-                                        <td><?= e($row['id']) ?></td>
-                                        <td><?= e($row['nama']) ?></td>
-                                        <td><?= e($row['no_kp']) ?></td>
-                                        <td><?= e($row['no_pendaftaran']) ?></td>
-                                        <td><?= e($row['jantina']) ?></td>
-                                        <td><?= e($row['program']) ?></td>
-                                        <td><?= e($row['semester']) ?></td>
-                                        <td><?= e($row['telefon']) ?></td>
-                                        <td><?= e($row['blok']) ?></td>
-                                        <td><?= e($row['jenis_bilik']) ?></td>
-                                        <td><?= e($row['sebab']) ?></td>
-                                        <td><?= e($row['tarikh_permohonan']) ?></td>
-                                    </tr>
-
-                                <?php } ?>
-
-                            <?php } else { ?>
-
-                                <tr>
-                                    <td colspan="12" class="text-center">
-                                        Tiada rekod permohonan.
-                                    </td>
-                                </tr>
-
-                            <?php } ?>
-
-                        </tbody>
-
-                    </table>
-
+                <div class="mb-3">
+                    <label class="form-label d-block">Jantina <?= bintang() ?></label>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="jantina" id="lelaki" value="Lelaki" <?= chk('jantina', 'Lelaki') ?>>
+                        <label class="form-check-label" for="lelaki">Lelaki</label>
+                    </div>
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="radio" name="jantina" id="perempuan" value="Perempuan" <?= chk('jantina', 'Perempuan') ?>>
+                        <label class="form-check-label" for="perempuan">Perempuan</label>
+                    </div>
+                    <?= err('jantina') ?>
                 </div>
 
-                <a href="index.php" class="btn btn-primary">
-                    Kembali ke Borang
-                </a>
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Program <?= bintang() ?></label>
+                        <input type="text" name="program" class="form-control" value="<?= v('program') ?>">
+                        <?= err('program') ?>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Semester <?= bintang() ?></label>
+                        <select name="semester" class="form-select">
+                            <option value="">-- Pilih --</option>
+                            <?php for ($i = 1; $i <= 8; $i++): ?>
+                                <option value="<?= $i ?>" <?= sel('semester', (string)$i) ?>>Semester <?= $i ?></option>
+                            <?php endfor; ?>
+                        </select>
+                        <?= err('semester') ?>
+                    </div>
+                </div>
 
-            <?php } ?>
+                <div class="mb-3">
+                    <label class="form-label">No. Telefon <?= bintang() ?></label>
+                    <input type="text" name="telefon" class="form-control" value="<?= v('telefon') ?>">
+                    <?= err('telefon') ?>
+                </div>
 
+                <div class="row">
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Blok Kamsis <?= bintang() ?></label>
+                        <select name="blok" class="form-select">
+                            <option value="">-- Pilih --</option>
+                            <?php foreach (['Blok A', 'Blok B', 'Blok C', 'Blok D'] as $b): ?>
+                                <option value="<?= $b ?>" <?= sel('blok', $b) ?>><?= $b ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <?= err('blok') ?>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">Jenis Bilik <?= bintang() ?></label>
+                        <select name="jenis_bilik" class="form-select">
+                            <option value="">-- Pilih --</option>
+                            <?php foreach (['Bilik Single', 'Bilik Double', 'Bilik Triple'] as $j): ?>
+                                <option value="<?= $j ?>" <?= sel('jenis_bilik', $j) ?>><?= $j ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <?= err('jenis_bilik') ?>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Sebab Memohon <?= bintang() ?></label>
+                    <textarea name="sebab" rows="3" class="form-control"><?= v('sebab') ?></textarea>
+                    <?= err('sebab') ?>
+                </div>
+
+                <div class="d-grid gap-2">
+                    <button type="submit" class="btn btn-primary">
+                        <?= $editId ? 'Kemaskini Permohonan' : 'Hantar Permohonan' ?>
+                    </button>
+                    <?php if ($editId): ?>
+                        <a href="proses.php?jenis=mysql" class="btn btn-outline-secondary">Batal</a>
+                    <?php endif; ?>
+                </div>
+            </form>
         </div>
-
-        <div class="card-footer text-center text-muted">
-            Sistem Permohonan Kamsis PTSS
-        </div>
-
     </div>
-
 </div>
-
-
-<!-- JavaScript Validation -->
-<script>
-
-function validateForm() {
-
-    let valid = true;
-
-    let fields = [
-        "nama",
-        "no_kp",
-        "no_pendaftaran",
-        "jantina",
-        "program",
-        "semester",
-        "telefon",
-        "blok",
-        "sebab"
-    ];
-
-    fields.forEach(function(field) {
-
-        let input = document.getElementById(field);
-        let error = document.getElementById("error_" + field);
-
-        error.innerHTML = "";
-
-        input.classList.remove("is-invalid");
-
-        if (input.value.trim() === "") {
-
-            input.classList.add("is-invalid");
-
-            error.innerHTML = "Ruangan ini wajib diisi!";
-
-            valid = false;
-        }
-
-    });
-
-    return valid;
-}
-
-document.querySelectorAll('form').forEach(function(form) {
-
-    form.addEventListener('reset', function() {
-
-        setTimeout(function() {
-
-            document.querySelectorAll('.is-invalid').forEach(function(input) {
-                input.classList.remove('is-invalid');
-            });
-
-            document.querySelectorAll('.invalid-feedback').forEach(function(error) {
-                error.innerHTML = "";
-            });
-
-        }, 0);
-
-    });
-
-});
-
-</script>
-
 </body>
 </html>
-
-<?php
-$conn->close();
-?>
-p
